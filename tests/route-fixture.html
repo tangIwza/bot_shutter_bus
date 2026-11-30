@@ -1,0 +1,132 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offline public route observer regression fixture</title>
+<main id="host"></main><output id="test-results"></output>
+<script>
+let receive;
+let calls = 0;
+Object.defineProperty(window, "chrome", { configurable: true, value: { runtime: {
+  id: "fixture",
+  onMessage: { addListener(handler) { receive = handler; } },
+} } });
+function openBooking() { calls++; }
+</script>
+<script>/* REPLACE_WITH_CONTENT_SCRIPT */</script>
+<script>
+const results = [];
+const host = document.getElementById("host");
+const target = "มจธ.ราชบุรี-บางมด";
+const byId = (id) => document.getElementById(id);
+const heading = (time) => '<h6>รอบรถ <span class="text-brand">' + time + '</span></h6>';
+const card = (index, id, name) => '<div class="card"><div class="card-header"><div class="text-truncate">' +
+  '<span class="text-truncate">' + name + '</span></div><span class="badge" id="badge_' + index +
+  '">เปิดรับลงทะเบียน</span></div><div class="card-body"><button id="btn_' + index +
+  '" onclick="openBooking(\'' + id + '\')">ลงทะเบียนจอง</button><div id="display_route_' + index +
+  '"><div class="fade-enter">' + heading('17:00 น.') + '<table><tr><td>private-rider-111</td></tr></table>' +
+  heading('18:30 น.') + '</div></div></div></div>';
+
+function setup() {
+  host.innerHTML = '<div id="liveClockDisplay">12:29:59 น.</div><div id="bookingCardsContainer">' +
+    card(0, "route-17", "มจธ. ราชบุรี – บางมด") + card(1, "route-jb", "มจธ.ราชบุรี-จอมบึง") +
+    '</div><form id="bookingForm" hidden><input value="private-passenger-222"></form>';
+  calls = 0;
+}
+function closed(text) {
+  byId("btn_0").disabled = true; byId("btn_0").textContent = "ปิดรับลงทะเบียน";
+  byId("badge_0").textContent = text;
+}
+function expect(ok, msg) { if (!ok) throw Error(msg); }
+function probe(tripTime = "17:00", sender = "fixture", type = "SHUTTLE_PROBE") {
+  const before = host.innerHTML;
+  let reply;
+  receive({ type, tripTime }, { id: sender }, (value) => { reply = value; });
+  expect(host.innerHTML === before && calls === 0, "probe changed the page");
+  expect(!JSON.stringify(reply ?? "").includes("private-"), "probe exposed passenger data");
+  return reply;
+}
+function test(name, run) {
+  setup();
+  try { run(); results.push({ name, pass: true }); }
+  catch(error) { results.push({ name, pass: false, error: error.message }); }
+}
+test("open route with exact public ID, label and server clock", () => {
+  const reply = probe();
+  expect(reply.target && JSON.stringify(reply.route) === JSON.stringify({ id:"route-17", title:target, round:"17:00",
+    roundLabel:"17:00 น.", gate:"open", opensAt:null, clock:"12:29:59" }), "wrong route data");
+});
+test("scheduled opening before the public clock reaches 12:30", () => {
+  closed("เปิดรับจอง 12:30 น.");
+  const { route } = probe();
+  expect(route.gate === "scheduled" && route.opensAt === "12:30", "scheduled opening lost");
+});
+test("stale scheduled badge stays scheduled in the observer", () => {
+  closed("เปิดรับจอง 12:30 น."); byId("liveClockDisplay").textContent = "12:30:00 น.";
+  expect(probe().route.gate === "scheduled", "observer speculated about availability");
+});
+test("explicit forced closure", () => {
+  closed("ปิดระบบ (บังคับ)"); expect(probe().route.gate === "closed" && probe().route.opensAt === null, "ignored forced closure");
+});
+test("explicit forced public opening", () => {
+  byId("badge_0").textContent = "เปิดระบบ (บังคับ)"; expect(probe().route.gate === "open", "forced opening lost");
+});
+test("disabled button overrides open badge", () => {
+  byId("btn_0").disabled = true; expect(probe().route.gate === "closed", "ignored disabled action");
+});
+test("closed weekday stays closed", () => {
+  closed("เปิดเฉพาะ ศ."); expect(probe().route.gate === "closed", "weekday override lost");
+});
+test("matched round uses original label spelling", () => {
+  byId("display_route_0").innerHTML = heading("๙.๐๕ น.");
+  byId("liveClockDisplay").textContent = "๙:๐๐:๐๒ น.";
+  const route = probe("09:05").route;
+  expect(route.round === "09:05" && route.roundLabel === "๙.๐๕ น." && route.clock === "09:00:02", "lost label or clock");
+});
+test("duplicate offered round", () => {
+  byId("display_route_0").insertAdjacentHTML("beforeend", heading("17.00"));
+  const route = probe().route;
+  expect(route.gate === "unavailable" && route.round === null && route.roundLabel === null, "accepted ambiguous round");
+});
+test("explicitly disabled or full slot", () => {
+  byId("display_route_0").innerHTML = heading("17:00 น. (เต็ม)");
+  expect(probe().route.gate === "unavailable", "accepted full round");
+  byId("display_route_0").innerHTML = heading("17:00 น.");
+  byId("display_route_0").querySelector("span").setAttribute("aria-disabled", "true");
+  expect(probe().route.gate === "unavailable", "accepted disabled round");
+});
+test("missing or hidden round", () => {
+  expect(probe("17:30").route.gate === "unavailable", "fabricated a round");
+  byId("display_route_0").hidden = true;
+  expect(probe().route.gate === "unavailable", "used a hidden round");
+});
+test("missing official server clock yields null", () => {
+  byId("liveClockDisplay").textContent = "--:--:-- น.";
+  expect(probe().route.clock === null, "inferred a clock");
+});
+test("similarly named route and ambiguous exact route", () => {
+  const label = byId("btn_0").closest(".card").querySelector("span.text-truncate");
+  label.textContent = target + " (พิเศษ)"; expect(!probe().target, "accepted a different route");
+  label.textContent = target;
+  byId("bookingCardsContainer").insertAdjacentHTML("beforeend", card(2,"route-rb2",target));
+  expect(!probe().target, "accepted ambiguous route title");
+});
+test("different cards sharing one route ID", () => {
+  byId("btn_1").setAttribute("onclick", "openBooking('route-17')");
+  expect(!probe().target, "accepted duplicate route ID");
+});
+test("changed handler or mismatched panel", () => {
+  byId("btn_0").setAttribute("onclick","other('route-17')"); expect(!probe().target, "guessed route ID");
+  byId("btn_0").setAttribute("onclick","openBooking('route-17')"); byId("display_route_0").id = "display_route_9";
+  expect(!probe().target, "copied a neighboring route panel");
+});
+test("malformed requested time or wrong document", () => {
+  expect(!probe("25:00").target && !probe("<17:00>").target, "accepted invalid time");
+  byId("bookingCardsContainer").remove(); expect(!probe().target, "accepted wrong frame");
+});
+test("reject foreign senders and retired mutating commands", () => {
+  expect(probe("17:00","other-extension") === undefined, "accepted other extension");
+  for (const type of ["SHUTTLE_FILL","SHUTTLE_PREPARE","SHUTTLE_SUBMIT"]) {
+    expect(probe("17:00","fixture",type) === undefined, "accepted retired message");
+  }
+});
+byId("test-results").textContent = btoa(JSON.stringify(results));
+</script>

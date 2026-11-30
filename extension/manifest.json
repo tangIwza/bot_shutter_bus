@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsW+zfV/1KFKCRkuy28Mq1/06PLXfWLnpbOrQo7mUNdfYtRExP0eMcpuoFBFephJ0wIUKxkSOc4el3P7Rn60eRvBuja14/Pn0ORmeNOFZA3AlfKmYtO3hk/AkuJArn9yejKfDMniAfznZkoVFqwrkw3a//GqaFcAMZoY+Ty1Ypvp+yAzhfEHFactniL0+a/uaARyl7rRw0d4NuouK/jMBfB47XIRFxtFwoH9iuQILpf1h7AH2bsEYOfkMPiFdZUnQm2DXwU0xEgyJUYEqun57ItxPI/PL/QqDNnog8XaX5R5jkgXNhi1NV3gqtn/Ad7VEHMkR28GJRFTpdsgPvXaILQIDAQAB",
+  "name": "Shuttle Desk · มจธ.ราชบุรี",
+  "version": "3.0.0",
+  "description": "เก็บข้อมูลบนอุปกรณ์และส่งคำขอจองรถตู้ มจธ.ราชบุรี–บางมด ผ่านระบบจองในวินาทีที่ตั้งไว้",
+  "minimum_chrome_version": "120",
+  "permissions": ["activeTab", "alarms", "scripting", "storage", "webNavigation"],
+  "host_permissions": ["https://script.google.com/*", "https://*.googleusercontent.com/*"],
+  "externally_connectable": {
+    "matches": ["https://*.vercel.app/*", "http://localhost/*", "http://127.0.0.1/*"]
+  },
+  "background": { "service_worker": "worker.js" },
+  "action": {
+    "default_title": "เชื่อมต่อ Shuttle Desk",
+    "default_popup": "popup.html"
+  }
+}
